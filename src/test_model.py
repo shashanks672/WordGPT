@@ -1,38 +1,18 @@
-import torch
-
-from dataset import get_batch
-from model import WordGPT
+"""Small forward-pass smoke test. Run with python src/test_model.py."""
 
 
-# ============================================================
-# 1. Load one batch
-# ============================================================
+def main():
+    from dataset import get_batch
+    from model import Config, WordGPT
+    from tokenizer import fineweb
 
-x, y = get_batch()
-
-print("Input shape:", x.shape)
-print("Target shape:", y.shape)
-
-
-# ============================================================
-# 2. Create model
-# ============================================================
-
-model = WordGPT()
-
-print("Model created successfully!")
+    x, y = get_batch()
+    model = WordGPT(Config(vocab=len(fineweb().vocab)))
+    logits, loss = model(x, y)
+    print("Input shape:", x.shape)
+    print("Logits shape:", logits.shape)
+    print("Loss:", loss.item())
 
 
-# ============================================================
-# 3. Forward pass
-# ============================================================
-
-logits, loss = model(x, y)
-
-
-# ============================================================
-# 4. Check outputs
-# ============================================================
-
-print("Logits shape:", logits.shape)
-print("Loss:", loss.item())
+if __name__ == "__main__":
+    main()

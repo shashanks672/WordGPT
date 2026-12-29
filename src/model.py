@@ -1,388 +1,111 @@
+"""WordGPT decoder. Default dimensions and parameter names match the original run."""
+
+from dataclasses import dataclass
+
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
 
-# ============================================================
-# WordGPT Configuration
-# ============================================================
+@dataclass(frozen=True)
+class Config:
+    vocab: int = 150_816
+    context: int = 128
+    width: int = 256
+    heads: int = 8
+    layers: int = 6
+    dropout: float = 0.1
 
-vocab_size = 150816
-block_size = 128
-
-embedding_dim = 256
-num_heads = 8
-num_layers = 6
-
-dropout = 0.1
-
-
-# ============================================================
-# Causal Self-Attention
-# ============================================================
 
 class CausalSelfAttention(nn.Module):
-
-    def __init__(self):
+    def __init__(self, cfg):
         super().__init__()
+        if cfg.width % cfg.heads:
+            raise ValueError("Embedding width must be divisible by the head count")
+        self.heads = cfg.heads
+        self.head_dim = cfg.width // cfg.heads
+        self.qkv = nn.Linear(cfg.width, 3 * cfg.width)
+        self.proj = nn.Linear(cfg.width, cfg.width)
+        self.dropout = nn.Dropout(cfg.dropout)
+        self.register_buffer("mask", torch.tril(torch.ones(cfg.context, cfg.context)))
 
-        assert embedding_dim % num_heads == 0
-
-        self.head_dim = embedding_dim // num_heads
-
-        # Query, Key, Value projections
-        self.qkv = nn.Linear(
-            embedding_dim,
-            3 * embedding_dim
+    def forward(self, x, collect=None):
+        batch, length, width = x.shape
+        q, k, v = (
+            t.view(batch, length, self.heads, self.head_dim).transpose(1, 2)
+            for t in self.qkv(x).chunk(3, dim=-1)
         )
+        scores = (q @ k.transpose(-2, -1)) / self.head_dim**0.5
+        scores = scores.masked_fill(self.mask[:length, :length] == 0, -torch.inf)
+        weights = F.softmax(scores, dim=-1)
+        # Capture only on request. Never store per-user state on the module.
+        if collect is not None:
+            collect.append(weights.detach())
+        values = self.dropout(weights) @ v
+        values = values.transpose(1, 2).contiguous().view(batch, length, width)
+        return self.dropout(self.proj(values))
 
-        # Output projection
-        self.proj = nn.Linear(
-            embedding_dim,
-            embedding_dim
-        )
-
-        self.dropout = nn.Dropout(dropout)
-
-        # Causal mask
-        mask = torch.tril(
-            torch.ones(
-                block_size,
-                block_size
-            )
-        )
-
-        self.register_buffer(
-            "mask",
-            mask
-        )
-
-    def forward(self, x):
-
-        B, T, C = x.shape
-
-        # ----------------------------------------------------
-        # Create Q, K, V
-        # ----------------------------------------------------
-
-        qkv = self.qkv(x)
-
-        q, k, v = qkv.chunk(3, dim=-1)
-
-        # ----------------------------------------------------
-        # Split into attention heads
-        # ----------------------------------------------------
-
-        q = q.view(
-            B,
-            T,
-            num_heads,
-            self.head_dim
-        ).transpose(1, 2)
-
-        k = k.view(
-            B,
-            T,
-            num_heads,
-            self.head_dim
-        ).transpose(1, 2)
-
-        v = v.view(
-            B,
-            T,
-            num_heads,
-            self.head_dim
-        ).transpose(1, 2)
-
-        # ----------------------------------------------------
-        # Attention scores
-        # ----------------------------------------------------
-
-        attention_scores = (
-            q @ k.transpose(-2, -1)
-        ) / (self.head_dim ** 0.5)
-
-        # ----------------------------------------------------
-        # Causal masking
-        # ----------------------------------------------------
-
-        attention_scores = attention_scores.masked_fill(
-            self.mask[:T, :T] == 0,
-            float("-inf")
-        )
-
-        # ----------------------------------------------------
-        # Softmax
-        # ----------------------------------------------------
-
-        attention_weights = F.softmax(
-            attention_scores,
-            dim=-1
-        )
-
-        attention_weights = self.dropout(
-            attention_weights
-        )
-
-        # ----------------------------------------------------
-        # Weighted sum of values
-        # ----------------------------------------------------
-
-        out = attention_weights @ v
-
-        # ----------------------------------------------------
-        # Combine heads
-        # ----------------------------------------------------
-
-        out = out.transpose(1, 2).contiguous()
-
-        out = out.view(
-            B,
-            T,
-            C
-        )
-
-        # ----------------------------------------------------
-        # Output projection
-        # ----------------------------------------------------
-
-        out = self.proj(out)
-
-        return self.dropout(out)
-
-
-# ============================================================
-# Feed Forward Network
-# ============================================================
 
 class FeedForward(nn.Module):
-
-    def __init__(self):
+    def __init__(self, cfg):
         super().__init__()
-
         self.network = nn.Sequential(
-
-            nn.Linear(
-                embedding_dim,
-                4 * embedding_dim
-            ),
-
+            nn.Linear(cfg.width, 4 * cfg.width),
             nn.GELU(),
-
-            nn.Linear(
-                4 * embedding_dim,
-                embedding_dim
-            ),
-
-            nn.Dropout(dropout)
+            nn.Linear(4 * cfg.width, cfg.width),
+            nn.Dropout(cfg.dropout),
         )
 
     def forward(self, x):
-
         return self.network(x)
 
 
-# ============================================================
-# Transformer Block
-# ============================================================
-
 class TransformerBlock(nn.Module):
-
-    def __init__(self):
+    def __init__(self, cfg):
         super().__init__()
+        self.ln1 = nn.LayerNorm(cfg.width)
+        self.attention = CausalSelfAttention(cfg)
+        self.ln2 = nn.LayerNorm(cfg.width)
+        self.feed_forward = FeedForward(cfg)
 
-        self.ln1 = nn.LayerNorm(
-            embedding_dim
-        )
+    def forward(self, x, collect=None):
+        x = x + self.attention(self.ln1(x), collect)
+        return x + self.feed_forward(self.ln2(x))
 
-        self.attention = CausalSelfAttention()
-
-        self.ln2 = nn.LayerNorm(
-            embedding_dim
-        )
-
-        self.feed_forward = FeedForward()
-
-    def forward(self, x):
-
-        # Pre-LayerNorm architecture
-
-        x = x + self.attention(
-            self.ln1(x)
-        )
-
-        x = x + self.feed_forward(
-            self.ln2(x)
-        )
-
-        return x
-
-
-# ============================================================
-# WordGPT
-# ============================================================
 
 class WordGPT(nn.Module):
-
-    def __init__(self):
+    def __init__(self, cfg=None):
         super().__init__()
-
-        # ----------------------------------------------------
-        # Token Embedding
-        # ----------------------------------------------------
-
-        self.token_embedding = nn.Embedding(
-            vocab_size,
-            embedding_dim
-        )
-
-        # ----------------------------------------------------
-        # Position Embedding
-        # ----------------------------------------------------
-
-        self.position_embedding = nn.Embedding(
-            block_size,
-            embedding_dim
-        )
-
-        # ----------------------------------------------------
-        # Transformer Blocks
-        # ----------------------------------------------------
-
-        self.blocks = nn.Sequential(
-            *[
-                TransformerBlock()
-                for _ in range(num_layers)
-            ]
-        )
-
-        # ----------------------------------------------------
-        # Final LayerNorm
-        # ----------------------------------------------------
-
-        self.ln_f = nn.LayerNorm(
-            embedding_dim
-        )
-
-        # ----------------------------------------------------
-        # Output projection
-        # ----------------------------------------------------
-
-        self.lm_head = nn.Linear(
-            embedding_dim,
-            vocab_size,
-            bias=False
-        )
-
-        # ----------------------------------------------------
-        # Weight tying
-        # ----------------------------------------------------
-
-        self.lm_head.weight = (
-            self.token_embedding.weight
-        )
-
-        # ----------------------------------------------------
-        # Initialize weights
-        # ----------------------------------------------------
-
+        cfg = cfg or Config()
+        self.cfg = cfg
+        self.token_embedding = nn.Embedding(cfg.vocab, cfg.width)
+        self.position_embedding = nn.Embedding(cfg.context, cfg.width)
+        self.blocks = nn.ModuleList(TransformerBlock(cfg) for _ in range(cfg.layers))
+        self.ln_f = nn.LayerNorm(cfg.width)
+        self.lm_head = nn.Linear(cfg.width, cfg.vocab, bias=False)
+        self.lm_head.weight = self.token_embedding.weight
         self.apply(self._init_weights)
 
-    def _init_weights(self, module):
+    @staticmethod
+    def _init_weights(module):
+        if isinstance(module, (nn.Linear, nn.Embedding)):
+            nn.init.normal_(module.weight, std=0.02)
+        if isinstance(module, nn.Linear) and module.bias is not None:
+            nn.init.zeros_(module.bias)
 
-        if isinstance(module, nn.Linear):
-
-            nn.init.normal_(
-                module.weight,
-                mean=0.0,
-                std=0.02
-            )
-
-            if module.bias is not None:
-                nn.init.zeros_(
-                    module.bias
-                )
-
-        elif isinstance(module, nn.Embedding):
-
-            nn.init.normal_(
-                module.weight,
-                mean=0.0,
-                std=0.02
-            )
-
-    def forward(self, idx, targets=None):
-
-        B, T = idx.shape
-
-        # ----------------------------------------------------
-        # Token embeddings
-        # ----------------------------------------------------
-
-        token_embeddings = self.token_embedding(idx)
-
-        # ----------------------------------------------------
-        # Position embeddings
-        # ----------------------------------------------------
-
-        positions = torch.arange(
-            T,
-            device=idx.device
-        )
-
-        position_embeddings = self.position_embedding(
-            positions
-        )
-
-        # ----------------------------------------------------
-        # Combine embeddings
-        # ----------------------------------------------------
-
-        x = (
-            token_embeddings
-            + position_embeddings
-        )
-
-        # ----------------------------------------------------
-        # Transformer
-        # ----------------------------------------------------
-
-        x = self.blocks(x)
-
-        # ----------------------------------------------------
-        # Final normalization
-        # ----------------------------------------------------
-
-        x = self.ln_f(x)
-
-        # ----------------------------------------------------
-        # Language-model head
-        # ----------------------------------------------------
-
-        logits = self.lm_head(x)
-
-        # ----------------------------------------------------
-        # Loss
-        # ----------------------------------------------------
-
+    def forward(self, idx, targets=None, *, last_only=False, collect=None):
+        length = idx.size(1)
+        if not 1 <= length <= self.cfg.context:
+            raise ValueError(f"Expected 1 to {self.cfg.context} input tokens")
+        if last_only and targets is not None:
+            raise ValueError("Training requires logits for the full sequence")
+        positions = torch.arange(length, device=idx.device)
+        x = self.token_embedding(idx) + self.position_embedding(positions)
+        for block in self.blocks:
+            x = block(x, collect)
+        # Avoid a [batch, context, vocabulary] projection on every decoding step.
+        logits = self.lm_head(self.ln_f(x[:, -1:] if last_only else x))
         loss = None
-
         if targets is not None:
-
-            B, T, C = logits.shape
-
-            logits = logits.view(
-                B * T,
-                C
-            )
-
-            targets = targets.view(
-                B * T
-            )
-
-            loss = F.cross_entropy(
-                logits,
-                targets
-            )
-
+            loss = F.cross_entropy(logits.flatten(0, 1), targets.reshape(-1), ignore_index=1)
         return logits, loss

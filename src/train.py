@@ -1,93 +1,37 @@
+"""Train the full WordGPT configuration and save a self-contained checkpoint."""
+
+from dataclasses import asdict
+
 import torch
 
 from dataset import get_batch
-from model import WordGPT
+from model import Config, WordGPT
+from tokenizer import ROOT, fineweb
 
 
-# ============================================================
-# Configuration
-# ============================================================
+def train(steps=5000):
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    tokenizer = fineweb()
+    cfg = Config(vocab=len(tokenizer.vocab))
+    model = WordGPT(cfg).to(device)
+    print(f"Training on {device} with {sum(p.numel() for p in model.parameters()):,} parameters")
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)
+    model.train()
+    for step in range(steps):
+        x, y = get_batch()
+        optimizer.zero_grad(set_to_none=True)
+        _, loss = model(x.to(device), y.to(device))
+        loss.backward()
+        optimizer.step()
+        if step % 10 == 0:
+            print(f"Step {step:4d} | Loss {loss.item():.4f}")
 
-BATCH_SIZE = 8
-BLOCK_SIZE = 128
-
-LEARNING_RATE = 3e-4
-MAX_STEPS = 5000
-
-DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
-
-
-# ============================================================
-# Create Model
-# ============================================================
-
-model = WordGPT().to(DEVICE)
-
-print("=" * 60)
-print("WordGPT Training")
-print("=" * 60)
-
-print(f"Device: {DEVICE}")
-
-num_parameters = sum(
-    p.numel() for p in model.parameters()
-)
-
-print(f"Parameters: {num_parameters:,}")
+    path = ROOT / "wordgpt.pth"
+    torch.save(
+        {"state_dict": model.state_dict(), "config": asdict(cfg), "vocab": tokenizer.vocab}, path
+    )
+    print(f"Saved {path}")
 
 
-# ============================================================
-# Optimizer
-# ============================================================
-
-optimizer = torch.optim.AdamW(
-    model.parameters(),
-    lr=LEARNING_RATE
-)
-
-
-# ============================================================
-# Training
-# ============================================================
-
-model.train()
-
-for step in range(MAX_STEPS):
-
-    # Get random training batch
-    x, y = get_batch()
-
-    x = x.to(DEVICE)
-    y = y.to(DEVICE)
-
-    # Forward pass + loss
-    logits, loss = model(x, y)
-
-    # Backpropagation
-    optimizer.zero_grad(set_to_none=True)
-
-    loss.backward()
-
-    optimizer.step()
-
-    # Print progress
-    if step % 10 == 0:
-        print(
-            f"Step {step:4d} | "
-            f"Loss: {loss.item():.4f}"
-        )
-
-
-# ============================================================
-# Save Model
-# ============================================================
-
-torch.save(
-    model.state_dict(),
-    "wordgpt.pth"
-)
-
-print("=" * 60)
-print("Training test complete!")
-print("Model saved to wordgpt.pth")
-print("=" * 60)
+if __name__ == "__main__":
+    train()

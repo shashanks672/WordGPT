@@ -1,124 +1,38 @@
-import torch
+"""Run the same decoder as the playground from a terminal."""
 
-from tokenizer import encode, decode
-from model import WordGPT
+import argparse
 
-
-# ============================================================
-# Configuration
-# ============================================================
-
-BLOCK_SIZE = 128
-
-DEVICE = "mps" if torch.backends.mps.is_available() else "cpu"
+from inference import Engine, Settings
+from tokenizer import ROOT
 
 
-# ============================================================
-# Load model
-# ============================================================
-
-model = WordGPT().to(DEVICE)
-
-model.load_state_dict(
-    torch.load(
-        "wordgpt.pth",
-        map_location=DEVICE
-    )
-)
-
-model.eval()
-
-print("WordGPT loaded successfully!")
-print(f"Device: {DEVICE}")
-
-
-# ============================================================
-# Text generation
-# ============================================================
-
-def generate_text(prompt, max_new_tokens=30):
-
-    # --------------------------------------------------------
-    # Convert prompt → token IDs
-    # --------------------------------------------------------
-
-    token_ids = encode(prompt)
-
-    # --------------------------------------------------------
-    # Convert token IDs → PyTorch tensor
-    # --------------------------------------------------------
-
-    context = torch.tensor(
-        [token_ids],
-        dtype=torch.long,
-        device=DEVICE
-    )
-
-    # --------------------------------------------------------
-    # Generate tokens
-    # --------------------------------------------------------
-
-    with torch.no_grad():
-
-        for _ in range(max_new_tokens):
-
-            # Keep only the latest tokens
-            context = context[:, -BLOCK_SIZE:]
-
-            # Forward pass
-            logits, _ = model(context)
-
-            # Take the final position
-            logits = logits[:, -1, :]
-
-            # Convert logits → probabilities
-            probabilities = torch.softmax(
-                logits,
-                dim=-1
-            )
-
-            # Choose most likely next token
-            next_token = torch.argmax(
-                probabilities,
-                dim=-1,
-                keepdim=True
-            )
-
-            # Add next token to context
-            context = torch.cat(
-                (
-                    context,
-                    next_token
-                ),
-                dim=1
-            )
-
-    # --------------------------------------------------------
-    # Convert token IDs → text
-    # --------------------------------------------------------
-
-    generated_text = decode(
-        context[0].tolist()
-    )
-
-    return generated_text
+def main():
+    checkpoint = ROOT / "wordgpt.pth"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("prompt", nargs="?", default="The future of artificial intelligence")
+    parser.add_argument("--checkpoint", default=checkpoint if checkpoint.exists() else None)
+    parser.add_argument("--mode", choices=["greedy", "sample"], default="sample")
+    parser.add_argument("--temperature", type=float, default=0.85)
+    parser.add_argument("--top-k", type=int, default=20)
+    parser.add_argument("--top-p", type=float, default=0.9)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--tokens", type=int, default=20)
+    args = parser.parse_args()
+    if not (
+        args.prompt.strip()
+        and 0.1 <= args.temperature <= 2
+        and 1 <= args.top_k <= 100
+        and 0.05 <= args.top_p <= 1
+        and 1 <= args.tokens <= 64
+    ):
+        parser.error(
+            "Check prompt, temperature (0.1–2), top-k (1–100), top-p (0.05–1) and tokens (1–64)"
+        )
+    model = Engine(args.checkpoint)
+    settings = Settings(args.mode, args.temperature, args.top_k, args.top_p, args.seed)
+    print(model.name)
+    print(model.generate(args.prompt, settings, args.tokens)["text"])
 
 
-# ============================================================
-# Test generation
-# ============================================================
-
-prompt = "The future of artificial intelligence"
-
-generated_text = generate_text(
-    prompt,
-    max_new_tokens=30
-)
-
-print()
-print("Prompt:")
-print(prompt)
-
-print()
-print("Generated text:")
-print(generated_text)
+if __name__ == "__main__":
+    main()
