@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>WordGPT · Playground</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="weights.js"></script>
+    <script defer src="engine.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#playground" aria-label="WordGPT home">
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="logo" x2=".8" y2="1">
+                <stop stop-color="#9275ff" />
+                <stop offset="1" stop-color="#5430df" />
+              </linearGradient>
+            </defs>
+            <rect x="0" y="0" width="40" height="40" rx="12" fill="url(#logo)" />
+            <path
+              d="M8 14l6 14 6-16 6 16 6-14"
+              fill="none"
+              stroke="white"
+              stroke-width="3.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          WordGPT
+        </a>
+        <nav aria-label="Workspace">
+          <a href="#playground" aria-current="page"><i data-icon="panel"></i>Playground</a>
+          <a href="#compare"><i data-icon="columns"></i>Compare</a>
+          <a href="#history"><i data-icon="history"></i>History</a>
+        </nav>
+        <div class="tools">
+          <button class="plain icon" id="theme" title="Toggle dark mode" aria-label="Toggle dark mode">
+            <i data-icon="moon"></i>
+          </button>
+          <a
+            href="https://github.com/shashanks672/WordGPT"
+            target="_blank"
+            rel="noopener"
+            class="github"
+            aria-label="View WordGPT on GitHub"
+            ><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i
+          ></a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div class="hero">
+        <canvas id="wave" aria-hidden="true"></canvas>
+        <div class="wrap intro">
+          <h1 id="title">Text playground</h1>
+          <p id="subtitle">Generate text and explore how a Transformer predicts the next word.</p>
+        </div>
+      </div>
+      <div class="wrap">
+        <div id="error" class="notice" role="alert" hidden></div>
+        <noscript>Enable JavaScript to run the WordGPT playground.</noscript>
+        <div class="layout" id="workspace">
+          <div class="column">
+            <section class="card composer">
+              <div class="row">
+                <h2><i data-icon="pen"></i><label for="prompt">Prompt</label></h2>
+                <div class="actions">
+                  <button class="link" id="example"><i data-icon="shuffle"></i>Try example</button>
+                  <span class="divider"></span>
+                  <button class="plain icon" title="Copy text" aria-label="Copy text" id="copy">
+                    <i data-icon="copy"></i>
+                  </button>
+                  <button class="plain icon" title="Clear prompt" aria-label="Clear prompt" id="clear">
+                    <i data-icon="trash"></i>
+                  </button>
+                </div>
+              </div>
+              <textarea
+                id="prompt"
+                rows="3"
+                maxlength="1000"
+                spellcheck="false"
+                placeholder="Type a few words to begin…"
+              >
+The stars above the ocean</textarea>
+              <div class="completion" id="completion" hidden><span id="prefix"></span><span id="continuation"></span></div>
+              <div id="warning" class="warning" hidden></div>
+              <div class="row bottom">
+                <div class="tokens-count" id="count"></div>
+                <div class="actions">
+                  <button class="plain" id="edit" hidden><i data-icon="pen"></i>Edit</button>
+                  <button class="secondary" id="add"><i data-icon="plus"></i>1 token</button>
+                  <button class="primary" id="generate" title="Generate (⌘/Ctrl + Enter)">
+                    <i data-icon="spark"></i>Generate
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section class="card inspector" id="inspector">
+              <div class="row">
+                <h2><i data-icon="layers"></i>Token inspector</h2>
+                <button
+                  id="help"
+                  class="icon plain"
+                  aria-label="About the inspector"
+                  title="About the inspector"
+                >
+                  <i data-icon="info"></i>
+                </button>
+              </div>
+              <div class="tabs" aria-label="Inspection view">
+                <button data-view="choices" aria-pressed="true">Next token</button>
+                <button data-view="attention" aria-pressed="false">Attention</button>
+                <button data-view="tokens" aria-pressed="false">Token IDs</button>
+              </div>
+              <div id="chart"></div>
+            </section>
+            <section class="card" id="comparison" hidden>
+              <h2><i data-icon="columns"></i>Side by side</h2>
+              <p class="hint">Run the same prompt through two decoding strategies.</p>
+              <div class="pair">
+                <article>
+                  <h3>Sampling</h3>
+                  <p id="sampled">Your settings</p>
+                </article>
+                <article>
+                  <h3>Greedy</h3>
+                  <p id="greedy">Most likely token at each step</p>
+                </article>
+              </div>
+            </section>
+          </div>
+          <aside class="column">
+            <section class="card settings">
+              <div class="row">
+                <h2><i data-icon="sliders"></i>Parameters</h2>
+                <button id="reset" class="plain small"><i data-icon="reset"></i>Reset</button>
+              </div>
+              <div id="decoding">
+                <h3>Decoding strategy</h3>
+                <div class="segment">
+                  <button data-mode="sample" aria-pressed="true">Sampling</button>
+                  <button data-mode="greedy" aria-pressed="false">Greedy</button>
+                </div>
+              </div>
+              <div id="sliders"></div>
+              <div class="row seed">
+                <label for="seed">Random seed</label>
+                <div class="actions">
+                  <input id="seed" type="number" min="0" max="2147483647" value="7" step="1" />
+                  <button class="plain icon" aria-label="Randomize seed" title="Randomize seed" id="random">
+                    <i data-icon="dice"></i>
+                  </button>
+                </div>
+              </div>
+            </section>
+            <button class="card model" id="model">
+              <span class="chip"><i data-icon="cpu"></i></span>
+              <span
+                ><strong id="modelName">Loading model…</strong
+                ><small><span class="dot"></span><span id="backend">Initializing</span></small></span
+              >
+              <i data-icon="chevron"></i>
+            </button>
+          </aside>
+        </div>
+        <section id="historyPanel" class="card" hidden>
+          <div class="row">
+            <h2><i data-icon="history"></i>Recent runs</h2>
+            <button id="clearHistory" class="plain small"><i data-icon="trash"></i>Clear history</button>
+          </div>
+          <p class="hint" id="storage"></p>
+          <div id="runs"></div>
+        </section>
+        <footer>
+          <span>WordGPT · Built by Shashank S</span
+          ><button class="plain small" id="architecture">Model details <i data-icon="external"></i></button>
+        </footer>
+      </div>
+    </main>
+
+    <dialog id="dialog" aria-labelledby="dialogTitle">
+      <div class="row">
+        <h2 id="dialogTitle"></h2>
+        <button class="plain icon" id="close" aria-label="Close"><i data-icon="x"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div role="status" aria-live="polite" id="toast" hidden></div>
+  </body>
+</html>
