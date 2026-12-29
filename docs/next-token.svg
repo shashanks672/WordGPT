@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 294" width="1080" height="294" role="img" aria-labelledby="title desc">
+  <title id="title">WordGPT Mini next-token distribution</title>
+  <desc id="desc">After The stars above the ocean, fade ranks first at 20.5 percent. Sampling with seed seven selects glow at 13.7 percent.</desc>
+  <rect width="1080" height="294" rx="18" fill="#201c39"/>
+  <path d="M540 34V260" stroke="#504866"/>
+  <g font-family="Arial, sans-serif" fill="#f9f7ff">
+    <g fill="#b4a3ff" font-size="15" font-weight="bold" letter-spacing="2">
+      <text x="38" y="46">WORDGPT MINI</text>
+      <text x="576" y="46">NEXT TOKEN</text>
+    </g>
+    <g font-size="31" font-weight="bold">
+      <text x="38" y="105">The stars above the ocean</text>
+      <text x="38" y="150" fill="#bba7ff">glow in the dark as night falls.</text>
+    </g>
+    <text x="38" y="210" font-size="17" fill="#d4cfee">The highest-scoring word is “fade”.</text>
+    <text x="38" y="239" font-size="17" fill="#d4cfee">With seed 7, the sampler picks “glow”.</text>
+    <g font-size="17">
+      <text x="576" y="84">fade</text><text x="576" y="117">flicker</text>
+      <text x="576" y="150">sparkle</text><text x="576" y="183">shine</text>
+      <text x="576" y="216">dance</text><text x="576" y="249" fill="#79ecd6" font-weight="bold">glow</text>
+      <g text-anchor="end" font-family="monospace">
+        <text x="1040" y="84">20.5%</text><text x="1040" y="117">18.2%</text>
+        <text x="1040" y="150">17.7%</text><text x="1040" y="183">15.3%</text>
+        <text x="1040" y="216">14.6%</text><text x="1040" y="249" fill="#79ecd6">13.7%</text>
+      </g>
+    </g>
+  </g>
+  <g fill="#a58afa">
+    <rect x="667" y="72" width="287" height="12" rx="6"/>
+    <rect x="667" y="105" width="255" height="12" rx="6"/>
+    <rect x="667" y="138" width="248" height="12" rx="6"/>
+    <rect x="667" y="171" width="214" height="12" rx="6"/>
+    <rect x="667" y="204" width="204" height="12" rx="6"/>
+    <rect x="667" y="237" width="192" height="12" rx="6" fill="#79ecd6"/>
+  </g>
+</svg>

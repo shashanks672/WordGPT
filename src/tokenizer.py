@@ -1,158 +1,56 @@
+"""Case-sensitive word tokenizer with no dataset reads at import time."""
+
 import re
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data" / "fineweb_20m.txt"
+UNK, PAD = "<UNK>", "<PAD>"
+UNK_ID, PAD_ID = 0, 1
+PATTERN = re.compile(r"\w+|[^\w\s]")
 
-# ============================================================
-# 1. Locate dataset
-# ============================================================
-
-project_root = Path(__file__).resolve().parent.parent
-
-data_path = project_root / "data" / "fineweb_20m.txt"
-
-text = data_path.read_text(encoding="utf-8")
-
-
-# ============================================================
-# 2. Split text into word-level tokens
-# ============================================================
 
 def tokenize(text):
-    """
-    Convert raw text into word-level tokens.
-
-    Words, numbers and punctuation are kept as separate tokens.
-    """
-
-    return re.findall(r"\w+|[^\w\s]", text, re.UNICODE)
+    return PATTERN.findall(text)
 
 
-tokens = tokenize(text)
+class Tokenizer:
+    def __init__(self, vocab):
+        self.vocab = list(vocab)
+        self.stoi = {word: i for i, word in enumerate(vocab)}
+        if self.vocab[:2] != [UNK, PAD] or len(self.stoi) != len(self.vocab):
+            raise ValueError("Expected unique words with <UNK> and <PAD> at IDs 0 and 1")
+
+    @classmethod
+    def build(cls, lines, min_freq=2):
+        counts = Counter()
+        for line in lines:
+            counts.update(tokenize(line))
+        return cls([UNK, PAD] + sorted(word for word, n in counts.items() if n >= min_freq))
+
+    def encode(self, text):
+        return [self.stoi.get(word, UNK_ID) for word in tokenize(text)]
+
+    def decode(self, ids):
+        return " ".join(self.vocab[i] for i in ids)
 
 
-# ============================================================
-# 3. Build vocabulary
-# ============================================================
+@lru_cache(maxsize=1)
+def fineweb():
+    with DATA.open(encoding="utf-8") as lines:
+        return Tokenizer.build(lines)
 
-counter = Counter(tokens)
-
-# Special tokens
-UNK = "<UNK>"
-PAD = "<PAD>"
-
-# Minimum frequency for a word to enter vocabulary
-MIN_FREQ = 2
-
-
-vocab_words = [
-    word
-    for word, count in counter.items()
-    if count >= MIN_FREQ
-]
-
-
-# Put special tokens first
-vocab = [UNK, PAD] + sorted(vocab_words)
-
-
-# ============================================================
-# 4. Create mappings
-# ============================================================
-
-stoi = {
-    token: i
-    for i, token in enumerate(vocab)
-}
-
-itos = {
-    i: token
-    for i, token in enumerate(vocab)
-}
-
-
-vocab_size = len(vocab)
-
-
-# IDs of special tokens
-UNK_ID = stoi[UNK]
-PAD_ID = stoi[PAD]
-
-
-# ============================================================
-# 5. Encode
-# ============================================================
 
 def encode(text):
-    """
-    Convert text into integer token IDs.
-    """
+    return fineweb().encode(text)
 
-    tokens = tokenize(text)
-
-    return [
-        stoi.get(token, UNK_ID)
-        for token in tokens
-    ]
-
-
-# ============================================================
-# 6. Decode
-# ============================================================
 
 def decode(ids):
-    """
-    Convert token IDs back into text.
-    """
+    return fineweb().decode(ids)
 
-    return " ".join(
-        itos[i]
-        for i in ids
-    )
-
-
-# ============================================================
-# 7. Tests
-# ============================================================
 
 if __name__ == "__main__":
-
-    print("========================================")
-    print("WordGPT Word-Level Tokenizer")
-    print("========================================")
-
-    print("Total raw tokens:", len(tokens))
-    print("Vocabulary size:", vocab_size)
-
-    print()
-    print("Sample vocabulary:")
-    print(vocab[:50])
-
-    print()
-    print("Special tokens:")
-    print("UNK ID:", UNK_ID)
-    print("PAD ID:", PAD_ID)
-
-    print()
-    print("Testing tokenizer...")
-
-    sample_text = "Hello world! This is WordGPT."
-
-    encoded = encode(sample_text)
-    decoded = decode(encoded)
-
-    print()
-    print("Original:")
-    print(sample_text)
-
-    print()
-    print("Tokens:")
-    print(tokenize(sample_text))
-
-    print()
-    print("Encoded:")
-    print(encoded)
-
-    print()
-    print("Decoded:")
-    print(decoded)
+    print("Vocabulary size:", len(fineweb().vocab))
+    print(decode(encode("Hello world! This is WordGPT.")))

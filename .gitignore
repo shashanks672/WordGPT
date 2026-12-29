@@ -13,3 +13,8 @@ wordgpt.pth
 
 # VS Code
 .vscode/
+node_modules/
+.ruff_cache/
+.pytest_cache/
+*.pth
+WordGPT-Playground.html
